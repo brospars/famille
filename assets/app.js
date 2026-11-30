@@ -281,8 +281,12 @@ function run(data) {
     const rows = [];
     const walk = (id, depth, seen) => {
       if (seen.has(id)) return; seen.add(id);
-      rows.push({ id, depth, kind: "kid", onLine: id === line || (isStart && START.includes(id)) });
-      if (id === line || (isStart && START.includes(id))) return;
+      const onLine = id === line || (isStart && START.includes(id));
+      // A brother or sister who is also a direct ancestor through another branch (pedigree
+      // collapse): list them, but do not unfold their descendants, which lead back to the root.
+      const implex = !onLine && sosa.has(id);
+      rows.push({ id, depth, kind: "kid", onLine, implex });
+      if (onLine || implex) return;
       unionsOf(id).forEach(u => {
         const other = u.husband === id ? u.wife : u.husband;
         if (other && people.has(other)) rows.push({ id: other, depth: depth + 1, kind: "spouse" });
@@ -399,9 +403,10 @@ function run(data) {
       const u = unionOf(f, m);
       const sub = [[fa && surname(fa), mo && surname(mo)].filter(Boolean).join(" – "),
         u && u.date && !(hidden(fa || {}) || hidden(mo || {})) ? `× ${u.date.slice(0, 4)}` : ""].filter(Boolean).join("  ·  ");
-      g.append("text").attr("class", "fam-sub").attr("x", 12).attr("y", top + 36).text(trimText(sub, 34));
       const n = [f, m].map(id => sosa.get(id)).filter(Boolean);
-      if (n.length) g.append("text").attr("class", "sosa").attr("x", W - 10).attr("y", top + 36).attr("text-anchor", "end").text(n.join(" · "));
+      const room = 34 - (n.length ? Math.ceil(("Sosa " + n.join(" · ")).length * 0.85) - 8 : 0);
+      g.append("text").attr("class", "fam-sub").attr("x", 12).attr("y", top + 36).text(trimText(sub, Math.min(34, room)));
+      if (n.length) g.append("text").attr("class", "sosa").attr("x", W - 10).attr("y", top + 36).attr("text-anchor", "end").text("Sosa " + n.join(" · "));
       const rows = d.data.rows;
       if (!rows.length) {
         g.append("text").attr("class", "fam-kid other").attr("x", 14).attr("y", top + FAM_HEAD + 14).text("Enfants non renseignés");
@@ -415,7 +420,8 @@ function run(data) {
         r.append("rect").attr("class", "fam-hit").attr("x", 6).attr("width", W - 12).attr("height", FAM_LINE - 2).attr("rx", 5);
         if (row.onLine && !d.data.start) r.append("rect").attr("class", "fam-mark").attr("x", 8).attr("y", 4).attr("width", 3).attr("height", FAM_LINE - 10).attr("rx", 1.5);
         if (row.depth) r.append("path").attr("class", "fam-indent").attr("d", `M${x0 - 9},2 V${FAM_LINE / 2} H${x0 - 3}`);
-        const label = (row.kind === "spouse" ? "∞ " : "") + fullName(p);
+        const label = (row.kind === "spouse" ? "∞ " : row.implex ? "↺ " : "") + fullName(p);
+        if (row.implex) r.append("title").text(`${fullName(p)} est aussi un ancêtre direct par une autre branche (Sosa ${sosa.get(row.id)}).`);
         r.append("text").attr("class", `fam-kid ${cls}`).attr("x", x0).attr("y", 14).text(trimText(label, 30 - row.depth * 2));
         r.append("text").attr("class", "fam-year").attr("x", W - 10).attr("y", 14).attr("text-anchor", "end").text(hidden(p) ? "" : year(p.birth) || "");
       });
